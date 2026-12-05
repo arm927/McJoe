@@ -32,4 +32,4 @@ const menuSchema = new mongoose.Schema({
   timestamps: true
 });
 
-export default mongoose.model('Menu', menuSchema);
+export default mongoose.model('menuitems', menuSchema);

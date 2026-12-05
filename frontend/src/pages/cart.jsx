@@ -194,6 +194,14 @@ export default function Cart({
               <strong>{peso(total)}</strong>
             </div>
 
+            <div className="payment-notice">
+  <strong>💳 Payment Reminder</strong>
+  <p>
+    Please pay at the counter. Payment is collected
+    in person at McJoe A Cafe.
+  </p>
+</div>
+
             <label>
               Customer name
 

@@ -1,44 +1,23 @@
-/**
- * Data service layer (localStorage for now).
- * When the Express + MongoDB backend is ready, replace the bodies with fetch calls.
- */
-import { seedMenu, seedOrders } from '../data/seed.js';
 
-const KEYS = { menu: 'mcjoe_menu', orders: 'mcjoe_orders', users: 'mcjoe_users' };
-
-const read = (key, seed) => {
-  try {
-    const raw = localStorage.getItem(key);
-    if (raw) return JSON.parse(raw);
-  } catch {
-    /* ignore and fall back to seed */
-  }
-  write(key, seed);
-  return seed;
-};
-
-const write = (key, value) => {
-  try {
-    localStorage.setItem(key, JSON.stringify(value));
-  } catch {
-    /* storage unavailable: data lasts for this session only */
-  }
-};
-
-const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-
-const sha256 = async (text) => {
-  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
-  return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, '0')).join('');
-};
-
-
-/* ---------- Users: Express + MongoDB ---------- */
+/* =========================
+   API CONFIGURATION
+========================= */
 
 const API_URL = 'http://localhost:5000/api';
 const TOKEN_KEY = 'mcjoe_token';
 
-export const registerUser = async ({ name, email, username, password }) => {
+/* =========================
+   AUTHENTICATION
+========================= */
+
+const getToken = () => localStorage.getItem(TOKEN_KEY);
+
+export const registerUser = async ({
+  name,
+  email,
+  username,
+  password
+}) => {
   const response = await fetch(`${API_URL}/auth/signup`, {
     method: 'POST',
     headers: {
@@ -91,19 +70,22 @@ export const logoutUser = () => {
   localStorage.removeItem('mcjoe_user');
 };
 
-
-/* ---------- Menu items: MongoDB ---------- */
-
-const getToken = () => localStorage.getItem('mcjoe_token');
+/* =========================
+   COMMON API REQUEST
+========================= */
 
 const apiRequest = async (path, options = {}) => {
   const response = await fetch(`${API_URL}${path}`, {
     ...options,
     headers: {
       'Content-Type': 'application/json',
+
       ...(getToken()
-        ? { Authorization: `Bearer ${getToken()}` }
+        ? {
+            Authorization: `Bearer ${getToken()}`
+          }
         : {}),
+
       ...options.headers
     }
   });
@@ -117,6 +99,10 @@ const apiRequest = async (path, options = {}) => {
   return data;
 };
 
+/* =========================
+   MENU MANAGEMENT
+========================= */
+
 const normalizeMenuItem = (item) => ({
   ...item,
   id: item._id || item.id
@@ -124,6 +110,7 @@ const normalizeMenuItem = (item) => ({
 
 export const getMenuItems = async () => {
   const items = await apiRequest('/menu');
+
   return items.map(normalizeMenuItem);
 };
 
@@ -153,35 +140,61 @@ export const deleteMenuItem = async (id) => {
   return id;
 };
 
+/* =========================
+   ORDER MANAGEMENT
+========================= */
 
-/* ---------- Orders ---------- */
-
-/* ---------- Orders: MongoDB ---------- */
+// Normalize orders received from MongoDB.
 
 const normalizeOrder = (order) => ({
   ...order,
+
   id: order._id || order.id,
-  customer: typeof order.customer === 'object'
-    ? order.customer?.name || 'Customer'
-    : order.customer,
-  customerId: typeof order.customer === 'object'
-    ? order.customer?._id
-    : order.customer,
+
+  customer:
+    typeof order.customer === 'object'
+      ? order.customer?.name ||
+        order.customerName ||
+        'Customer'
+      : order.customer ||
+        order.customerName ||
+        'Customer',
+
+  customerId:
+    typeof order.customer === 'object'
+      ? order.customer?._id
+      : order.customer,
+
+  items: (order.items || []).map((item) => ({
+    ...item,
+    menuId: item.menuId?._id || item.menuId
+  })),
+
   createdAt: order.createdAt
 });
 
+// GET ALL ORDERS
+
 export const getOrders = async () => {
-  if (!getToken()) return [];
+  if (!getToken()) {
+    return [];
+  }
 
   const orders = await apiRequest('/orders');
 
   return orders.map(normalizeOrder);
 };
 
+// CREATE ORDER
+// Customer, Admin, and Employee accounts can create orders.
+
 export const createOrder = async (data) => {
   const order = await apiRequest('/orders', {
     method: 'POST',
+
     body: JSON.stringify({
+      customer: data.customer,
+      status: data.status || 'Pending',
       items: data.items,
       note: data.note || ''
     })
@@ -190,18 +203,30 @@ export const createOrder = async (data) => {
   return normalizeOrder(order);
 };
 
+// UPDATE ORDER STATUS
+
 export const updateOrder = async (id, data) => {
   if (!data.status) {
-    throw new Error('Only order status updates are currently supported.');
+    throw new Error(
+      'Only order status updates are currently supported.'
+    );
   }
 
-  const order = await apiRequest(`/orders/${id}/status`, {
-    method: 'PATCH',
-    body: JSON.stringify({ status: data.status })
-  });
+  const order = await apiRequest(
+    `/orders/${id}/status`,
+    {
+      method: 'PATCH',
+
+      body: JSON.stringify({
+        status: data.status
+      })
+    }
+  );
 
   return normalizeOrder(order);
 };
+
+// DELETE ORDER
 
 export const deleteOrder = async (id) => {
   await apiRequest(`/orders/${id}`, {
